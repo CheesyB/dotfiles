@@ -52,5 +52,5 @@ o.foldexpr = 'v:lua.vim.treesitter.foldexpr()'
 o.foldlevel = 99
 o.foldlevelstart = 99
 
--- Clipboard
-o.clipboard = 'unnamedplus'
+-- Clipboard: no system clipboard sync. Yanks stay in nvim (register 0 and ").
+-- Use "+y / "+p when you explicitly want the system clipboard.

@@ -8,7 +8,7 @@ lint.linters_by_ft = {
   cpp = { 'clangtidy' },
   markdown = { 'markdownlint' },
   yaml = { 'yamllint' },
-  json = { 'jsonlint' },
+  -- json: jsonls handles it
   -- rust: clippy via rust-analyzer
   -- lua: lua_ls handles it
 }

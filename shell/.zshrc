@@ -1,6 +1,4 @@
 
-# Kiro CLI pre block. Keep at the top of this file.
-[[ -f "${HOME}/Library/Application Support/kiro-cli/shell/zshrc.pre.zsh" ]] && builtin source "${HOME}/Library/Application Support/kiro-cli/shell/zshrc.pre.zsh"
 
 export ZSH=~/.oh-my-zsh
 export ZSH_CUSTOM=$HOME/.config/ohmyzsh
@@ -11,13 +9,12 @@ export SUDO_EDITOR=nvim
 
 export AWS_PROFILE=dev-admin
 
+export GITLAB_NPM_TOKEN="$(security find-generic-password -s gitlab-pat -w)"
+
+
 
 # Path to your oh-my-zsh installation.
 
-# Set name of the theme to load. Optionally, if you set this to "random"
-# it'll load a random theme each time that oh-my-zsh is loaded.
-# See https://github.com/robbyrussell/oh-my-zsh/wiki/Themes
-#ZSH_THEME="powerlevel10k/powerlevel10k"
 
 # Set list of themes to load
 # Setting this variable when ZSH_THEME=random
@@ -88,7 +85,7 @@ fi
 
 eval "$(zoxide init zsh)"
 eval "$(fzf --zsh)"
- eval "$(direnv hook zsh)"
+eval "$(direnv hook zsh)"
 
 export STARSHIP_CONFIG=~/.config/starship/starship.toml
 eval "$(starship init zsh)"
@@ -100,8 +97,10 @@ eval "$(brew shellenv)"
 
 
 
-# Kiro CLI post block. Keep at the bottom of this file.
-[[ -f "${HOME}/Library/Application Support/kiro-cli/shell/zshrc.post.zsh" ]] && builtin source "${HOME}/Library/Application Support/kiro-cli/shell/zshrc.post.zsh"
+
+
 
 unsetopt correct
 unsetopt correct_all
+# Added by Kiro CLI
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="${PATH:+$PATH:}$HOME/.local/bin" ;; esac

@@ -1,0 +1,118 @@
+#!/bin/sh
+# gitlab-rotate-token: rotate the GitLab PAT stored in macOS Keychain item
+# `gitlab-pat` and write the new token back. git, the Kiro GitLab MCP and npm all
+# read the token from that item (see brain: facts/systems/gitlab-credentials).
+#
+# Usage:
+#   gitlab-rotate-token            rotate, new token valid for 90 days
+#   gitlab-rotate-token --days N   rotate, new token valid for N days
+#   gitlab-rotate-token --check    only show the current token's name, scopes and expiry
+#
+# The token never appears on a command line, in output or in shell history.
+# GitLab API: POST /personal_access_tokens/self/rotate (needs `api` or `self_rotate`).
+# Rotation revokes the old token immediately. Never retry with an old token:
+# rotating an already revoked token makes GitLab revoke the whole token family.
+set -eu
+
+HOST="${GITLAB_HOST:-gitlab.traton.com}"
+ITEM="gitlab-pat"
+API="https://$HOST/api/v4/personal_access_tokens/self"
+DAYS=90
+CHECK_ONLY=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --days) DAYS="${2:?--days needs a number}"; shift 2 ;;
+    --check) CHECK_ONLY=1; shift ;;
+    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+case "$DAYS" in ''|*[!0-9]*) echo "--days must be a positive number" >&2; exit 2 ;; esac
+
+umask 077
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT INT TERM
+
+keychain_read() { /usr/bin/security find-generic-password -s "$ITEM" -w 2>/dev/null; }
+
+# Call the API with the token from stdin as header, so it never lands in argv.
+# $1 = HTTP method, $2 = URL. Prints the HTTP status; the body goes to $WORK/body.
+api() {
+  sed 's/^/PRIVATE-TOKEN: /' | curl -sS --max-time 30 -X "$1" -H @- \
+    -o "$WORK/body" -w '%{http_code}' "$2"
+}
+
+# Print token info from $WORK/body without the token value.
+show() {
+  python3 - "$WORK/body" <<'PY'
+import datetime, json, sys
+d = json.load(open(sys.argv[1]))
+if "name" not in d:
+    print("  error:", d.get("error_description") or d.get("message") or d.get("error") or d)
+    sys.exit(0)
+left = ""
+if d.get("expires_at"):
+    days = (datetime.date.fromisoformat(d["expires_at"]) - datetime.date.today()).days
+    left = f" ({days} days left)"
+print(f"  name:    {d['name']}")
+print(f"  active:  {d.get('active')}  revoked: {d.get('revoked')}")
+print(f"  expires: {d.get('expires_at')}{left}")
+print(f"  scopes:  {', '.join(d.get('scopes') or [])}")
+PY
+}
+
+OLD=$(keychain_read) || { echo "Keychain item '$ITEM' not found. Create it first:" >&2
+  echo "  security add-generic-password -s $ITEM -a \"\$USER\" -U -w" >&2; exit 1; }
+
+echo "Current token in Keychain '$ITEM' ($HOST):"
+STATUS=$(printf '%s\n' "$OLD" | api GET "$API")
+show
+if [ "$STATUS" != 200 ]; then
+  echo "The stored token is not usable (HTTP $STATUS). It can't rotate itself." >&2
+  echo "Create a new token at https://$HOST/-/user_settings/personal_access_tokens, then run:" >&2
+  echo "  security add-generic-password -s $ITEM -a \"\$USER\" -U -w" >&2
+  exit 1
+fi
+[ "$CHECK_ONLY" = 1 ] && exit 0
+
+EXPIRES=$(date -v+"${DAYS}"d +%Y-%m-%d)
+printf 'Rotate it now? The old token stops working immediately. New expiry: %s [y/N] ' "$EXPIRES"
+read -r ANSWER
+case "$ANSWER" in y|Y|yes) ;; *) echo "Aborted, nothing changed."; exit 0 ;; esac
+
+STATUS=$(printf '%s\n' "$OLD" | api POST "$API/rotate?expires_at=$EXPIRES")
+if [ "$STATUS" != 200 ]; then
+  echo "Rotation failed (HTTP $STATUS). The old token is unchanged:" >&2
+  show >&2
+  exit 1
+fi
+
+NEW=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$WORK/body")
+# From here on the old token is revoked. Keep a private backup until the Keychain is updated.
+BACKUP="$HOME/.gitlab-pat.rotated"
+printf '%s\n' "$NEW" > "$BACKUP"
+
+# `security -i` reads the command from stdin, so the token is not in argv either.
+printf 'add-generic-password -U -s %s -a %s -w %s\n' "$ITEM" "$USER" "$NEW" | /usr/bin/security -i >/dev/null
+
+if [ "$(keychain_read)" = "$NEW" ]; then
+  rm -f "$BACKUP"
+else
+  echo "Could not write the new token to Keychain '$ITEM'." >&2
+  echo "It is saved in $BACKUP (mode 600). Store it by hand, then delete that file." >&2
+  exit 1
+fi
+
+echo "Rotated. New token in Keychain '$ITEM':"
+STATUS=$(keychain_read | api GET "$API")
+show
+[ "$STATUS" = 200 ] || echo "Warning: the new token failed its check (HTTP $STATUS)." >&2
+
+cat <<EOF
+
+Next:
+  git       works now (reads the Keychain on every call)
+  Kiro MCP  restart Kiro or reconnect the GitLab MCP server
+  npm       open a new shell, or run: exec zsh
+EOF
