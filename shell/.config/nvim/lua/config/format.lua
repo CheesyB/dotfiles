@@ -11,6 +11,7 @@ require('conform').setup({
     jsonc = { 'prettier' },
     yaml = { 'prettier' },
     markdown = { 'prettier' },
+    nix = { 'nixfmt' },
   },
   format_on_save = {
     timeout_ms = 2000,

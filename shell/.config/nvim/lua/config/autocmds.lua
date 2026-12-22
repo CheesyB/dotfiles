@@ -48,6 +48,16 @@ autocmd('FileType', {
   end,
 })
 
+-- No native autocomplete popup in the snacks picker prompt
+-- (it hijacks <CR>/<Tab> so you can't pick a result)
+autocmd('FileType', {
+  group = augroup('no-autocomplete-picker', { clear = true }),
+  pattern = 'snacks_picker_input',
+  callback = function(ev)
+    vim.bo[ev.buf].autocomplete = false
+  end,
+})
+
 -- Markdown settings
 autocmd('FileType', {
   group = augroup('markdown-opts', { clear = true }),
